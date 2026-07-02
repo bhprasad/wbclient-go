@@ -36,13 +36,21 @@ cleanup() {
     echo "==> Stopping domain service and cleaning up"
     pkill winbindd 2>/dev/null || true
     sleep 1
-    rm -f /var/lib/samba/private/secrets.tdb || true
-    rm -f /etc/samba/smb.conf || true
+    # Wipe every directory the pod writes into so a re-join starts from a
+    # blank slate AND the AGNI-side hostPath dir on the node can be safely
+    # rmdir'd by the follow-up cleanup Job. Use `find -mindepth 1 -delete`
+    # (not rm -rf .../*) so the bind-mount roots themselves stay put --
+    # /etc/samba, /var/lib/samba/private, /var/log/samba are mount points;
+    # only their contents belong to this pod. Supersedes the earlier
+    # per-file rm -f secrets.tdb / smb.conf; the find sweeps those too.
+    find /var/lib/samba/private -mindepth 1 -delete 2>/dev/null || true
+    find /etc/samba             -mindepth 1 -delete 2>/dev/null || true
+    find /var/log/samba         -mindepth 1 -delete 2>/dev/null || true
     # /etc/krb5.conf is a K8s single-file subPath bind-mount; unlink returns
-    # EBUSY. Even with `|| true`, the file itself is not removed -- stale
-    # kerberos config would carry across leaves. Truncate in place instead;
-    # the next domain-join rewrites it via `cat > /etc/krb5.conf` (which is
-    # bind-mount-safe).
+    # EBUSY, which under `set -e` aborts the whole leave (secrets.tdb already
+    # gone by this point, AD account already deleted -- leaves AGNI's leave
+    # path stuck retrying). Truncate in place instead; the next domain-join
+    # rewrites it via `cat > /etc/krb5.conf` (which is bind-mount-safe).
     : > /etc/krb5.conf
 }
 
