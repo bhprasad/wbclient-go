@@ -38,7 +38,12 @@ cleanup() {
     sleep 1
     rm -f /var/lib/samba/private/secrets.tdb || true
     rm -f /etc/samba/smb.conf || true
-    rm -f /etc/krb5.conf || true
+    # /etc/krb5.conf is a K8s single-file subPath bind-mount; unlink returns
+    # EBUSY. Even with `|| true`, the file itself is not removed -- stale
+    # kerberos config would carry across leaves. Truncate in place instead;
+    # the next domain-join rewrites it via `cat > /etc/krb5.conf` (which is
+    # bind-mount-safe).
+    : > /etc/krb5.conf
 }
 
 main() {
